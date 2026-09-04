@@ -1,0 +1,246 @@
+\documentclass[11pt]{article}
+
+\usepackage[a4paper, margin=1in]{geometry}
+\usepackage[colorlinks=true, linkcolor=blue]{hyperref}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{float}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}m{#1}}
+
+\begin{document}
+
+\begin{titlepage}
+    \centering
+    
+    \vspace*{1.5cm}
+    
+    {\LARGE \textbf{BS Thesis: Multi-Armed Bandits with Cost Subsidy and Adversarial Extensions}}\\[1.2cm]
+    
+    {\Large Sahapthan K}\\[0.5cm]
+    
+    \vspace{0.8cm}
+    
+    {\large Advisor: Prof. Shalabh Bhatnagar, CSA, IISc \par}
+    
+    \vspace{0.2cm}
+    
+    {\large Co-advisor: Prof. Manjunath Krishnapur, Department of Mathematics, IISc \par}
+
+    \vspace{0.8cm}
+    
+    {\large \today}
+
+    \vspace{1.2cm}
+
+    % -------- CONTENTS INSIDE TITLE PAGE --------
+    \begin{minipage}{0.9\textwidth}
+        \tableofcontents
+    \end{minipage}
+
+    \vfill
+
+\end{titlepage}
+
+% -------- MAIN DOCUMENT --------
+\newpage
+\pagenumbering{arabic}
+
+\section{Introduction}
+
+
+Sequential decision-making under uncertainty arises in many real-world systems such as online advertising, recommender systems, and adaptive experimentation. In these settings, a learner repeatedly selects from multiple options while observing only partial feedback, and must balance exploration (gathering information) with exploitation (maximizing reward). The multi-armed bandit (MAB) framework provides a simple and widely-used abstraction of this trade-off.
+
+Beyond classical formulations, real-world decision-making often involves both rewards and resource constraints, requiring joint optimization. This motivates the cost-subsidy bandit setting, capturing applications such as SMS routing and ad-audience optimization where performance must be balanced against resource usage. We study this setting under adversarial rewards, show that standard algorithms perform poorly, and propose simple modifications that better capture this trade-off, leading to improved empirical performance.
+
+\section{Preliminaries: Stochastic Multi-Armed Bandits}
+
+We consider the stochastic $K$-armed bandit problem. At each round $t = 1, \dots, n$, the learner selects an arm $A_t \in \{1, \dots, K\}$ and observes a reward $x_{A_t}$ drawn independently from an unknown distribution associated with that arm. Let $\mu_i$ denote the mean reward of arm $i$, and let $\mu^* = \max_i \mu_i$ be the optimal mean. The goal is to minimize the cumulative regret
+\begin{equation}
+R_n = \sum_{t=1}^n \mathbb{E}[\mu^* - x_{A_t}]
+= \sum_{t=1}^{n} (\mu^* - \mu_{A_t})
+= \sum_{i=1}^{K} \Delta_i \, \mathbb{E}[T_i(n)]
+\label{eq:stochastic_regret_full}
+\end{equation}
+where $\Delta_i = \mu^* - \mu_i$ and $T_i(n)$ is the number of times arm $i$ is selected. The regret captures the loss incurred due to not always selecting the optimal arm.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{|C{2cm}|C{7cm}|C{3cm}|}
+\hline
+\textbf{Algorithm} & \textbf{Key Idea} & \textbf{Regret} \\ \hline
+
+ETC & Uniformly explores each arm for a fixed number of rounds and then commits to the empirically best arm; performance depends on tuning based on unknown gaps. 
+& $O\left(\sum_i \frac{\log n}{\Delta_i}\right)$ \\ \hline
+
+UCB & Selects the arm with the highest upper confidence bound by combining empirical mean with an exploration bonus proportional to $\sqrt{\frac{\log n}{T_i}}$, balancing exploration and exploitation adaptively. 
+& $O\left(\sum_{i:\Delta_i>0} \frac{\log n}{\Delta_i}\right)$ \\ \hline
+
+Thompson Sampling & Maintains a posterior distribution over arm means and samples actions according to their probability of being optimal, enabling exploration through posterior uncertainty. 
+& $O\left(\sum_{i:\Delta_i>0} \frac{\log n}{\Delta_i}\right)$ \\ \hline
+
+\end{tabular}
+\caption{Summary of stochastic bandit algorithms based on~\cite{ref1}}
+\end{table}
+
+\section{Cost-Subsidy Bandits (Prior Work)}
+
+A recent work by Facebook Research~\cite{ref2} introduces the cost-subsidy variant of MAB, where each arm is associated with both an expected reward and a known cost. The key objective is to balance performance with resource usage, allowing the learner to select lower-cost arms as long as their reward remains within a $(1 - \alpha)$ fraction of the optimal. Formally, let $m^* = \arg\max_i \mu_i$ and define the feasible set :
+\begin{equation}
+\mathcal{C}^* = \{ i \in [K] \mid \mu_i \geq (1 - \alpha)\mu_{m^*} \}, \quad
+i^* = \arg\min_{i \in \mathcal{C}^*} c_i
+\label{eq:feasible_set}
+\end{equation}
+
+Performance is measured via sum of two regret components:
+\begin{align}
+\text{QualityReg}_\pi(n; \alpha, \mu, c) 
+&= \mathbb{E}\left[\sum_{t=1}^n \max\{(1-\alpha)\mu_{m^*} - x_{\pi_t}, 0\}\right]
+\label{eq:quality_reg} \\[0.5em]
+\text{CostReg}_\pi(n; \alpha, \mu, c) 
+&= \mathbb{E}\left[\sum_{t=1}^n \max\{c_{\pi_t} - c_{i^*}, 0\}\right]
+\label{eq:cost_reg}
+\end{align}
+The authors show that standard bandit algorithms fail in this setting and establish a lower bound of $\Omega(K^{1/3}n^{2/3})$. They propose a modified explore-then-commit strategy (CS-ETC) that achieves the optimal rate up to constants. We extend this framework to the setting of oblivious adversarial bandits and study the performance of standard and modified algorithms under this formulation.
+
+\section{Adversarial Bandits and EXP3 algorithm}
+
+In the adversarial multi-armed bandit setting, the reward sequence is no longer stochastic. Instead, the environment generates an arbitrary sequence of reward vectors $(x_t)_{t=1}^n$, where $x_t = (x_{t,1}, \dots, x_{t,K}) \in [0,1]^K$. At each round $t$, the learner selects a probability distribution $P_t \in \Delta_K$, samples an arm $A_t \sim P_t$, and observes only the reward $x_{t,A_t}$. The performance of a policy $\pi$ is measured via regret against the best fixed arm in hindsight:
+\begin{equation}
+R_n(\pi) = \max_{i \in [K]} \sum_{t=1}^n x_{t,i} 
+- \mathbb{E}\left[\sum_{t=1}^n x_{t,A_t}\right]
+\quad \text{\scriptsize (from Ch 11 of~\cite{ref1})}
+\label{eq:adv_regret}
+\end{equation}
+Unlike the stochastic setting, logarithmic regret is not achievable; instead, the optimal regret scales as $\mathcal{O}(\sqrt{nK})$. The EXP3 algorithm addresses this setting using importance-weighted reward estimates and exponential weight updates.
+
+\vspace{0.5em}
+\begin{algorithm}[h]
+\caption{EXP3 (Reward formulation with mixing)}
+\centering
+\begin{minipage}{0.9\linewidth}
+\begin{algorithmic}[1]
+\State \textbf{Input:} horizon $n$, number of arms $K$, learning rate $\eta$, exploration parameter $\gamma$
+\State Set $\hat{S}_{0,i} = 0$ for all $i \in [K]$
+\For{$t = 1, \dots, n$}
+    \State Compute weights:
+    \[
+    w_{t,i} = \exp\!\left(\eta \hat{S}_{t-1,i}\right)
+    \]
+    \State Compute sampling distribution with mixing:
+    \[
+    P_{t,i} =
+    (1-\gamma)\frac{w_{t,i}}{\sum_{j=1}^K w_{t,j}} + \frac{\gamma}{K}
+    \]
+    \State Sample $A_t \sim P_t$ and observe reward $X_{t,A_t}$
+    \State Update estimates:
+    \[
+    \hat{S}_{t,i} = \hat{S}_{t-1,i} +
+    \frac{\mathbb{I}\{A_t = i\} X_{t,A_t}}{P_{t,i}}
+    \]
+\EndFor
+\end{algorithmic}
+\end{minipage}
+\end{algorithm}
+
+\section{Our Work: Cost Subsidy under Oblivious Adversarial Setting}
+
+We extend the cost-subsidy bandit formulation to the oblivious adversarial setting where the sequence of rewards is fixed in advance and does not depend on the learner’s actions. Let $m^* = \arg\max_i \sum_{t=1}^n x_{t,i}$ denote the best arm in hindsight. As in the stochastic setting, we define a relaxed feasible set using a subsidy parameter $\alpha \in (0,1)$:
+\begin{equation}
+\mathcal{C}^* = \left\{ i \in [K] \;\middle|\; \sum_{t=1}^n x_{t,i} \geq (1-\alpha)\sum_{t=1}^n x_{t,m^*} \right\}, \quad
+i^* = \arg\min_{i \in \mathcal{C}^*} c_i
+\label{eq:adv_feasible_set}
+\end{equation}
+
+We measure performance using total regret
+\begin{equation}
+R_n = R_n^{\text{quality}} + R_n^{\text{cost}}
+\label{eq:total_regret}
+\end{equation}
+where the two components are defined as in the stochastic setting, with the term $\sum_{t=1}^n x_{t,m^*}$ (representing the cumulative reward of best fixed arm in hindsight) replacing $\mu_{m^*}$. Unless stated otherwise, experiments are conducted under switching regimes (with either 5 or $K/2$ switches per experiment, where the identity of the best arm changes at predetermined time points) with costs drawn from $[0,1]$, $\alpha = 0.2$, and results averaged over 500 runs. Scaling is analyzed using log--log plots in $n$ or $K$, with the learning rate set to $\eta = \sqrt{\frac{\log K}{K n}}$ as suggested by theory. We refer to the regret defined in~\eqref{eq:adv_regret} as simple regret, and set the exploration parameter as $\gamma = \min(1, K\eta)$. The code is available at \url{https://github.com/KSahapthan/mab-thesis-iisc}
+\subsection{Baseline: EXP3}
+
+We evaluate vanilla EXP3 without incorporating costs. Empirically, we observe
+\[
+R_n \sim n^{0.9}, 
+\]
+
+The dependence on $n$ is much worse than the classical $\mathcal{O}(\sqrt{n})$ rate. Although EXP3 achieves $\mathcal{O}(\sqrt{n})$ simple regret, ignoring costs leads to persistent selection of high-cost arms, causing cost regret to accumulate nearly linearly and dominate the total regret yielding a poor performance.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.48\textwidth]{exp3_RvsT.png}
+    \caption{\textbf{Scaling of cumulative regret $R_n$ for vanilla EXP3.}
+    \emph{Log--log plot of $R_n$ vs.\ $n$ with $K=10$ and $n \in \{10^3,\, 2\times10^3,\, 4\times10^3,\, 8\times10^3,\, 1.6\times10^4\}$.}
+    Dashed line shows the fitted exponent.}
+    \label{fig:exp3_scaling}
+\end{figure}
+
+\subsection{Modification 1: Cost-Weighted EXP3}
+
+A natural approach is to incorporate costs directly into the EXP3 update by penalizing high-cost arms:
+\begin{equation}
+P_{t,i} \propto \exp(\eta \tilde{S}_{t,i} - \beta c_i), \quad
+\tilde{S}_{t,i} = \min\{S_{t,i}, (1-\alpha)\max_j S_{t,j}\}
+\label{eq:cost_weighted_exp3}
+\end{equation}
+While this biases selection toward lower-cost arms, it yields only marginal improvement, as the modification breaks unbiasedness and fails to effectively control cost regret. However, the simple regret remains unaffected, hinting that EXP3 is robust enough with regards to exploration, and a balance between exploiting its chosen arms vs costs is necessary
+
+\subsection{Modification 2: $\tau$-Greedy Hybrid Strategy}
+
+We next introduce a probabilistic hybrid strategy. At each round:
+\begin{itemize}
+    \item With probability $\tau_t$, select the minimum-cost arm among currently feasible arms.
+    \item Otherwise, follow the EXP3 distribution.
+\end{itemize}
+
+The feasible set is dynamically estimated using:
+\begin{equation}
+\{ i \mid \hat{S}_{t,i} \geq (1-\alpha)\max_j \hat{S}_{t,j} \}
+\label{eq:dynamic_feasible_set}
+\end{equation}
+
+We explore different choices of $\tau_t$, including constant and adaptive schedules. The most effective strategy is a \emph{cyclic schedule}, where $\tau_t$ varies periodically over time. This alternates between exploration (EXP3) and exploitation of low-cost feasible arms. The hybrid algorithm yields a marginal improvement in regret scaling:
+\[
+R_n \sim n^{0.75}
+\]
+Intuitively, the cyclic $\tau$ schedule allows the learner to periodically refine reward estimates while exploiting cost structure, effectively balancing adversarial exploration with cost-aware decision making. We note that while the cost regret is significantly reduced, the simple and quality regret are worse than those of standard EXP3. This may be due to the limitation of defining regret with respect to a fixed arm in hindsight, while the best arm varies adversarially over time.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{t-greedy_RvsT.png}
+    \caption{\textbf{Scaling of cumulative regret $R_n$ for $\tau$-greedy EXP3.}
+    \emph{Log--log plot of $R_n$ vs.\ $n$ with $K=10$ and $n \in \{10^3,\, 2\times10^3,\, 4\times10^3,\, 8\times10^3\}$.}
+    Dashed line shows the fitted exponent.}
+    \label{fig:tau_greedy_scaling}
+\end{figure}
+
+\section{Conclusion}
+
+We studied cost-subsidy bandits under adversarial rewards and show standard methods fail to achieve good regret. A simple hybrid of EXP3 with cost-based selection improves empirical scaling, highlighting the need to carefully integrate cost structure with exploration. Future directions could be:
+\begin{itemize}
+    \item \textbf{Theory:} Prove regret bounds for cost-subsidy bandits in adversarial settings
+    \item \textbf{Adaptivity:} Learn $\tau_t$ or $\alpha$ online to balance reward–cost trade-offs
+    \item \textbf{Robustness:} Extend to fully adaptive adversaries beyond oblivious 
+\end{itemize}
+
+
+\newpage
+
+\begin{thebibliography}{9}
+
+\bibitem{ref1}
+Tor Lattimore and Csaba Szepesv\'ari. 
+\textit{Bandit Algorithms}. Cambridge University Press, 2020.
+
+\bibitem{ref2}
+Pratik Gajane, Tanguy Urvoy, and Emilie Kaufmann. 
+\textit{Multi-Armed Bandits with Cost Subsidy} (2020). 
+\url{https://arxiv.org/abs/2011.01488}.
+
+\end{thebibliography}
+
+\end{document}
